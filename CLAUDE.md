@@ -1,6 +1,6 @@
 # KnightFight Bot — Contexto do Projeto
 
-## Versao atual: 2.3.79
+## Versao atual: 2.3.80
 ## GitHub: bohrerlbs/KnightFightBot
 
 ## Arquivos principais
@@ -348,3 +348,17 @@
   Depois do loop de pig, recalcula imun/precisa_imunizar (pode ter vencido durante a varredura)
 - Ainda resta exposicao de alguns minutos no topo do ciclo (scan de lojas/compras/HP/treino antes
   do pig) quando o ciclo comeca ja sem imunidade
+
+## Missao > pig > taverna + prazo da varredura com imunidade fresca (v2.3.80)
+- Decisao do usuario (2026-12-02): prioridade agora e MISSAO > pig > taverna (antes pig > missao)
+- Sintoma: cota diaria de missoes nunca fechava (01/12: int7 80/120min, int8 50/120min). A missao
+  so era tentada logo apos imunizar; o ataque de imunizacao deixa CD de ~3-5min -> "em_cd" -> o ciclo
+  seguinte ia direto pra varredura de pig (~1h) e so tentava missao na proxima imunizacao
+- Fix: no loop_acoes, apos treino e antes da varredura de pig, tenta gerenciar_missao() se gold >= 10
+  e imunidade (relida do estado) >= RENOVAR_IMUNIDADE_SEG. iniciada -> continue (topo dorme a missao);
+  em_cd curto (0 < s <= 1800) -> continue (topo dorme o CD); cota_diaria/CD longo -> segue pro pig.
+  Imunidade acabando -> imuniza primeiro (fluxo normal) e a missao sai no ciclo seguinte
+- Sintoma 2: personagem exposto 8-19min com ~6.5k gold em TODO ciclo (int7 perdeu 5.8k entre 27/11 e
+  02/12). O prazo da v2.3.79 usava o `imun` lido no topo do ciclo, antes de lojas/compras/HP/treino
+- Fix: a varredura rele imunidade_restante(carregar_estado()) a cada candidato e para quando fica
+  < PIG_SCAN_MARGEM_IMUN_SEG (240s); se ja comecou sem imunidade, no maximo PIG_SCAN_SEM_IMUN_SEG

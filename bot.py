@@ -450,6 +450,7 @@ IMUNIDADE_SEG         = 3600
 BLOQUEIO_MESMO_PLAYER = 43200
 RENOVAR_IMUNIDADE_SEG = 600
 PIG_SCAN_SEM_IMUN_SEG = 180  # sem imunidade e com gold: varre pig no máximo 3min antes de imunizar
+PIG_SCAN_MARGEM_IMUN_SEG = 240  # protegido: para a varredura de pig 4min antes da imunidade acabar
 
 HORAS_MISSAO_DIA  = 2 if IS_PREMIUM else 1
 
@@ -6794,6 +6795,34 @@ def loop_acoes(client):
                 time.sleep(INTERVALO_RAPIDO_SEG)
                 continue
 
+            # ── Missão primeiro (prioridade missão > pig > taverna, v2.3.80) ──────
+            # Antes a missão só era tentada logo após imunizar, quando o ataque deixava o
+            # personagem em CD -> "em_cd" -> o ciclo seguinte ia direto pra varredura de pig
+            # (~1h) e a cota diária nunca fechava (int7 80/120min, int8 50/120min em 01/12).
+            # Durante a missão o personagem fica indisponível (não pode ser atacado).
+            # Se a imunidade está acabando, imuniza primeiro (fluxo normal abaixo) e a
+            # missão sai no ciclo seguinte, quando o CD do ataque acabar.
+            _res_missao_pre = None
+            if gold_atual >= 10 and imunidade_restante(carregar_estado()) >= RENOVAR_IMUNIDADE_SEG:
+                try:
+                    _res_missao_pre = gerenciar_missao(client)
+                except Exception as e:
+                    log.warning(f"Missão (prioridade): erro — {e}")
+                if _res_missao_pre:
+                    _st_m = _res_missao_pre.get("status")
+                    if _st_m == "iniciada":
+                        log.info("Missão iniciada (prioridade sobre pig)")
+                        try:
+                            treinados = verificar_treinamento(client)
+                            if treinados:
+                                log.info(f"  Treinamento pós-missão: {', '.join(treinados)}")
+                        except Exception as e:
+                            log.warning(f"  Treinamento pós-missão: erro — {e}")
+                        continue
+                    if _st_m == "em_cd" and 0 < _res_missao_pre.get("segundos", 0) <= 1800:
+                        continue  # topo do loop dorme o CD e tenta a missão de novo
+                    # cota_diaria / CD longo -> segue pra pig (taverna depois, se nada a fazer)
+
             # Tenta atacar pig (confirmados primeiro)
             pigs = sorted(pig_list.items(),
                 key=lambda x: (0 if x[1]["categoria"] == "PIG_CONFIRMADO" else 1,
@@ -6801,19 +6830,28 @@ def loop_acoes(client):
 
             # Limite de tempo da varredura de pig com gold na mão: com ~200 candidatos e o ritmo
             # de requisições reduzido (bloqueio de IP), a varredura levava 30+ min e só DEPOIS o bot
-            # imunizava — ficava exposto com gold (int8/int7 2026-11-10). Agora: protegido, varre até
-            # 2min antes da imunidade acabar; sem imunidade, no máximo PIG_SCAN_SEM_IMUN_SEG e vai
-            # imunizar. Sem gold (broke) não tem o que perder: sem limite.
+            # imunizava — ficava exposto com gold (int8/int7 2026-11-10). Protegido: para quando a
+            # imunidade (relida A CADA candidato) ficar abaixo de PIG_SCAN_MARGEM_IMUN_SEG; sem
+            # imunidade no início da varredura: no máximo PIG_SCAN_SEM_IMUN_SEG. Sem gold (broke)
+            # não tem o que perder: sem limite.
+            # v2.3.80: antes o prazo usava o `imun` lido no topo do ciclo, ANTES de lojas/compras/
+            # HP/treino (vários minutos) -> a imunidade vencia 8-19min antes da varredura parar
+            # (int7 2026-12-02: venceu 05:06, parou 05:25 com 6.9k na mão).
             _gold_scan = estado.get("gold_atual", 0)
-            _prazo_scan = None
-            if _gold_scan > GOLD_CONTA_BROKE and not MODO_PIG:
-                _prazo_scan = time.time() + max(imun - 120, PIG_SCAN_SEM_IMUN_SEG)
+            _limitar_scan = _gold_scan > GOLD_CONTA_BROKE and not MODO_PIG
+            _scan_ini = time.time()
+            _scan_sem_imun = imunidade_restante(carregar_estado()) < PIG_SCAN_MARGEM_IMUN_SEG
 
             for uid, pig in pigs:
-                if _prazo_scan and time.time() > _prazo_scan:
-                    log.info(f"  ⏱ Varredura de pig interrompida — imunidade acabando com {_gold_scan}g na mão, "
-                             f"indo imunizar")
-                    break
+                if _limitar_scan:
+                    if _scan_sem_imun:
+                        _parar_scan = time.time() - _scan_ini > PIG_SCAN_SEM_IMUN_SEG
+                    else:
+                        _parar_scan = imunidade_restante(carregar_estado()) < PIG_SCAN_MARGEM_IMUN_SEG
+                    if _parar_scan:
+                        log.info(f"  ⏱ Varredura de pig interrompida — imunidade acabando com {_gold_scan}g na mão, "
+                                 f"indo imunizar")
+                        break
                 pode, motivo = pode_atacar_player(estado, uid)
                 if not pode:
                     del pig_list[uid]; salvar_pig_list(pig_list)
@@ -7039,7 +7077,10 @@ def loop_acoes(client):
                     else:
                         log.info("  Taverna/ataque desativados — aguardando próximo ciclo")
                 else:
-                    res = gerenciar_missao(client)
+                    if _res_missao_pre and _res_missao_pre.get("status") == "cota_diaria":
+                        res = _res_missao_pre  # já confirmado neste ciclo
+                    else:
+                        res = gerenciar_missao(client)
                     log.info(f"Missão: {res['status']}")
                     if res.get("status") == "iniciada":
                         try:
