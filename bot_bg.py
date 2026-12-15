@@ -549,6 +549,8 @@ def parsear_status_bg(soup):
             "Dexterity": "agilidade",
             "Fighting ability": "arte_combate",
             "Parry": "bloqueio",
+            "Vigor": "resistencia",   # int/br misturam idiomas: "Vigor: 65 + 4"
+            "Aparar": "bloqueio",     # "Aparar: 89 + 17"
             "Armour skill": "sk_armadura",
             "One-handed attack": "sk_1mao",
             "Two-handed attack": "sk_2maos",

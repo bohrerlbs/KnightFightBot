@@ -1,6 +1,6 @@
 # KnightFight Bot — Contexto do Projeto
 
-## Versao atual: 2.3.81
+## Versao atual: 2.3.82
 ## GitHub: bohrerlbs/KnightFightBot
 
 ## Arquivos principais
@@ -379,3 +379,15 @@
 - Antes de cada ataque XP: _curar_para_ataque() reza no altar se HP < xp_hp_min (0.90); so ataca
   com HP >= 70% depois
 - Em 15/12 o int8 tinha 16 alvos Lv20-44 com score 100 -> ~30 ataques/dia (bloqueio 12h) = ~+60 XP/dia
+
+## Bloqueio/resistencia proprios = 0 e XP negativo nao lido (v2.3.82)
+- Visto no Chrome (int8 /status/, 2026-12-15): os tooltips do status proprio misturam idiomas —
+  "Strength/Dexterity/Fighting ability" em ingles, mas "Vigor: 65 + 4" e "Aparar: 89 + 17" em PT.
+  parsear_status so procurava "Stamina:/Resistência:" e "Parry:/Bloqueio:" -> resistencia=0 e
+  bloqueio=0 no MY_STATS (int8 desde 2026-11-05; tambem bohrer/int7, int6, kelli; res=0 em br1, int4)
+- Efeito: avaliar_alvo achava que eu tinha 0 de bloqueio/resistencia -> scores subestimados (no int8
+  alvos Lv>=20 com score>=80: 16 com o bug, 55 com Blq=106/Res=69 reais); combates_srv gravou
+  eu_blq/eu_res=0 (calibracao do modelo contaminada nesses perfis)
+- Fix: "Vigor:" e "Aparar:" na lista do parsear_status (bot.py) e no attr_map do bot_bg.py
+- XP: o int8 mostra "Experience: -327 of 250" (XP negativo de tanto perder XP com pig de level
+  baixo; faltam 577 pro Lv21). A regex so aceitava [\d,.]+ -> xp_atual=0. Agora aceita o "-"

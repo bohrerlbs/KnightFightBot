@@ -5660,9 +5660,10 @@ def parsear_status(soup):
     xp_atual = xp_total = hp_atual = hp_total = 0
     for tag in soup.find_all(attrs={"data-tooltip": True}):
         tip = tag["data-tooltip"]
-        m = re.search(r"(?:Experience|Experiência|Erfahrung|Doświadczenie):\s*([\d,.]+)\s*(?:of|de|von|z)\s*([\d,.]+)", tip, re.IGNORECASE)
+        # XP pode ser negativo ("Experience: -327 of 250" no int8 após muitas perdas de XP)
+        m = re.search(r"(?:Experience|Experiência|Erfahrung|Doświadczenie):\s*(-?[\d,.]+)\s*(?:of|de|von|z)\s*([\d,.]+)", tip, re.IGNORECASE)
         if m:
-            xp_atual = parse_num(m.group(1))
+            xp_atual = -parse_num(m.group(1)) if m.group(1).startswith("-") else parse_num(m.group(1))
             xp_total = parse_num(m.group(2))
         m = re.search(r"(?:Health points|Pontos de vida|Lebenspunkte|Punkty życia):\s*([\d,.]+)\s*(?:of|de|von|z)\s*([\d,.]+)", tip, re.IGNORECASE)
         if m:
@@ -5725,10 +5726,10 @@ def parsear_status(soup):
     # Gold na conta não está diretamente no status — usar estado salvo
 
     forca       = extrair_attr(["Strength:", "Força:"])
-    resistencia = extrair_attr(["Stamina:", "Resistência:"])
+    resistencia = extrair_attr(["Stamina:", "Resistência:", "Vigor:"])
     agilidade   = extrair_attr(["Dexterity:", "Agilidade:"])
     arte_comb   = extrair_attr(["Fighting ability:", "Arte de combate:"])
-    bloqueio    = extrair_attr(["Parry:", "Bloqueio:"])
+    bloqueio    = extrair_attr(["Parry:", "Bloqueio:", "Aparar:"])
     sk_armadura = extrair_attr(["Armour skill:"])
     sk_1mao     = extrair_attr(["One-handed attack:"])
     sk_2maos    = extrair_attr(["Two-handed attack:"])
