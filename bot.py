@@ -466,7 +466,15 @@ ATACAR_CONTINUO_SCORE_MIN = 50    # score mínimo para ataque contínuo
 ATACAR_CONTINUO_LV_MIN    = 1     # level mínimo do alvo para ataque contínuo
 ATACAR_CONTINUO_LV_MAX    = 999   # level máximo do alvo para ataque contínuo
 MODO_PIG                  = False  # só missão + taverna: sem ataques, imunização ou compras
-HORARIO_ATIVO        = False  # controle de horário de operação
+# Modo XP (v2.3.81): ataca alvos de level >= o meu que dá pra vencer (vitória = +2 XP; alvo 6+ levels
+# abaixo tira XP). Prioridade: missão > ataque XP > pig > taverna. Pig continua igual.
+MODO_XP                   = False
+XP_SCORE_MIN              = 80     # score >= isso: luta segura, ataca direto
+XP_SCORE_APERTADO         = 60     # score entre isso e XP_SCORE_MIN: deposita no banco antes de atacar
+XP_LV_DELTA_MIN           = 0      # alvo.level >= meu_level + isso
+XP_GOLD_SEM_BANCO         = 300    # luta apertada com gold na mão abaixo disso não precisa depositar
+XP_HP_MIN                 = 0.90   # antes de cada ataque XP reza no altar se HP < isso
+HORARIO_ATIVO       = False  # controle de horário de operação
 HORARIO_INICIO       = "08:00"  # hora local de início de operação
 HORARIO_PARADA       = "22:00"  # hora local de parada (entra taverna)
 HORARIO_GASTAR_GOLD  = True   # ao parar: compra armadura barata com todo o gold antes de entrar taverna
@@ -5880,6 +5888,12 @@ def recarregar_config():
             ("banco_gold",         "BANCO_GOLD",         bool),
             ("taverna_inteligente","TAVERNA_INTELIGENTE", bool),
             ("reta_final_pct",     "RETA_FINAL_PCT",     int),
+            ("modo_xp",            "MODO_XP",            bool),
+            ("xp_score_min",       "XP_SCORE_MIN",       int),
+            ("xp_score_apertado",  "XP_SCORE_APERTADO",  int),
+            ("xp_lv_delta_min",    "XP_LV_DELTA_MIN",    int),
+            ("xp_gold_sem_banco",  "XP_GOLD_SEM_BANCO",  int),
+            ("xp_hp_min",          "XP_HP_MIN",          float),
         ]:
             if field in cfg:
                 novo = cast(cfg[field])
@@ -6436,6 +6450,96 @@ def _tentar_ataque_continuo(client, estado):
     return False
 
 
+def _curar_para_ataque(client, hp_min):
+    """Lê o HP ao vivo e reza no altar se estiver abaixo de hp_min.
+    Retorna True se pode atacar (HP >= 70% depois da tentativa de cura)."""
+    try:
+        st = parsear_status(client.get("/status/"))
+        hp, tot = st.get("hp_atual", 0), st.get("hp_total", 0)
+        if tot > 0 and hp / tot >= hp_min:
+            return True
+        log.info(f"  [XP] HP {hp}/{tot} < {hp_min*100:.0f}% — rezando no altar antes de atacar")
+        if rezar_altar(client) is False:
+            return tot > 0 and hp / tot >= 0.70
+        st = parsear_status(client.get("/status/"))
+        hp, tot = st.get("hp_atual", 0), st.get("hp_total", 0)
+        e = carregar_estado(); e.update(st); salvar_estado(e)
+        log.info(f"  [XP] HP após altar: {hp}/{tot}")
+        return tot > 0 and hp / tot >= 0.70
+    except Exception as e:
+        log.warning(f"  [XP] Erro ao verificar HP — {e}")
+        return False
+
+
+def _tentar_ataque_xp(client, estado):
+    """MODO_XP: ataca alvo de level >= o meu que dá pra vencer (+2 XP na vitória).
+    Score >= XP_SCORE_MIN: ataca direto. Score entre XP_SCORE_APERTADO e XP_SCORE_MIN: deposita o
+    gold no banco antes (derrota do atacante entrega gold ao defensor). Sempre cura antes.
+    Retorna True se atacou."""
+    perfis = carregar_perfis_cache().get("perfis", {})
+    if len(perfis) <= 3:
+        return False
+    meu_lv = MY_STATS.get("level", 0)
+    lv_min = meu_lv + XP_LV_DELTA_MIN
+    meu_clan = estado.get("meu_clan_id")
+    candidatos = []
+    for uid, p in perfis.items():
+        if uid == MY_USER_ID or p.get("level", 0) < lv_min:
+            continue
+        if meu_clan and p.get("clan_id") == meu_clan:
+            continue
+        if not pode_atacar_player(estado, uid)[0]:
+            continue
+        try:
+            sc = avaliar_alvo(p)["score"]
+        except Exception:
+            continue
+        if sc >= XP_SCORE_APERTADO:
+            candidatos.append((sc, p.get("level", 0), uid, p.get("nome", "?")))
+    if not candidatos:
+        log.info(f"[XP] Nenhum alvo Lv>={lv_min} com score>={XP_SCORE_APERTADO} disponível (bloqueio 12h)")
+        return False
+    candidatos.sort(key=lambda c: (-c[0], -c[1]))
+    log.info(f"[XP] {len(candidatos)} alvos Lv>={lv_min} (seguros: "
+             f"{sum(c[0] >= XP_SCORE_MIN for c in candidatos)}, apertados: "
+             f"{sum(c[0] < XP_SCORE_MIN for c in candidatos)})")
+
+    apertado_ok = True  # vira False se o depósito falhar (não arrisca luta apertada com gold)
+    for sc_cache, lv, uid, nome in candidatos[:8]:
+        if sc_cache < XP_SCORE_MIN and not apertado_ok:
+            continue
+        ok, sc, motivo = verificar_alvo_antes_de_atacar(client, uid, XP_SCORE_APERTADO, meu_clan)
+        if not ok:
+            log.info(f"  [XP] {nome} Lv{lv}: {motivo}")
+            continue
+        if not _curar_para_ataque(client, XP_HP_MIN):
+            log.warning("  [XP] HP baixo e altar não curou — sem ataque XP neste ciclo")
+            return False
+        if sc < XP_SCORE_MIN:
+            if not apertado_ok:
+                continue
+            gold, _ = parsear_gold_gems(client)
+            if gold >= XP_GOLD_SEM_BANCO:
+                if BANCO_GOLD and banco_reta_final(client)[0]:
+                    log.info(f"  [XP] {nome} score {sc} apertado e reta final do item — não deposita, pulando")
+                    apertado_ok = False
+                    continue
+                log.info(f"  [XP] {nome} score {sc} apertado com {gold}g na mão — depositando no banco antes")
+                sobra = banco_garantir_sem_gold(client, "XP")
+                if sobra >= XP_GOLD_SEM_BANCO:
+                    log.warning(f"  [XP] Depósito deixou {sobra}g na mão — pulando lutas apertadas")
+                    apertado_ok = False
+                    continue
+        log.info(f"[XP] ⚔ Atacando {nome} Lv{lv} (meu Lv{meu_lv}) score={sc}"
+                 f"{' [apertado]' if sc < XP_SCORE_MIN else ''}")
+        res = executar_ataque(client, uid)
+        if res.get("status") == "executado":
+            log.info(f"  [XP] {res.get('resultado')} | xp {res.get('xp_ganho', 0):+d} | gold {res.get('gold_ganho', 0)}")
+            return True
+        log.info(f"  [XP] {nome}: ataque não executado ({res.get('motivo', res.get('status'))}) — próximo")
+    return False
+
+
 def _taverna_ate_cd(client):
     """
     TAVERNA_INTELIGENTE: entra taverna com duração igual ao CD da próxima missão.
@@ -6822,6 +6926,17 @@ def loop_acoes(client):
                     if _st_m == "em_cd" and 0 < _res_missao_pre.get("segundos", 0) <= 1800:
                         continue  # topo do loop dorme o CD e tenta a missão de novo
                     # cota_diaria / CD longo -> segue pra pig (taverna depois, se nada a fazer)
+
+            # ── Ataque XP (v2.3.81): missão > XP > pig. Alvo Lv >= o meu = +2 XP na vitória ──
+            if MODO_XP and not MODO_PIG:
+                try:
+                    if _tentar_ataque_xp(client, carregar_estado()):
+                        continue  # topo do loop dorme o CD do ataque
+                except (requests.exceptions.HTTPError, BloqueioIPError, SessaoExpiradaError):
+                    raise  # handlers do loop_acoes (relogin / espera de bloqueio de IP)
+                except Exception as e:
+                    log.warning(f"[XP] erro — {e}", exc_info=True)
+                estado = carregar_estado()
 
             # Tenta atacar pig (confirmados primeiro)
             pigs = sorted(pig_list.items(),
@@ -7331,6 +7446,13 @@ if __name__ == "__main__":
         if globals()["ATACAR_CONTINUO"]:
             globals()["TAVERNA_ATIVA"] = False  # mutuamente exclusivo
             globals()["MODO_PIG"] = False       # mutuamente exclusivo
+    for _f, _k, _c in [("modo_xp", "MODO_XP", bool), ("xp_score_min", "XP_SCORE_MIN", int),
+                       ("xp_score_apertado", "XP_SCORE_APERTADO", int),
+                       ("xp_lv_delta_min", "XP_LV_DELTA_MIN", int),
+                       ("xp_gold_sem_banco", "XP_GOLD_SEM_BANCO", int),
+                       ("xp_hp_min", "XP_HP_MIN", float)]:
+        if cfg.get(_f) is not None:
+            globals()[_k] = _c(cfg[_f])
     if cfg.get("atacar_continuo_score_min") is not None:
         globals()["ATACAR_CONTINUO_SCORE_MIN"] = int(cfg["atacar_continuo_score_min"])
     if cfg.get("atacar_continuo_lv_min") is not None:

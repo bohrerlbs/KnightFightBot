@@ -1,6 +1,6 @@
 # KnightFight Bot — Contexto do Projeto
 
-## Versao atual: 2.3.80
+## Versao atual: 2.3.81
 ## GitHub: bohrerlbs/KnightFightBot
 
 ## Arquivos principais
@@ -362,3 +362,20 @@
   02/12). O prazo da v2.3.79 usava o `imun` lido no topo do ciclo, antes de lojas/compras/HP/treino
 - Fix: a varredura rele imunidade_restante(carregar_estado()) a cada candidato e para quando fica
   < PIG_SCAN_MARGEM_IMUN_SEG (240s); se ja comecou sem imunidade, no maximo PIG_SCAN_SEM_IMUN_SEG
+
+## Modo XP — atacar alvos de level >= o meu (v2.3.81)
+- Pedido do usuario (2026-12-15): int8 travado no Lv20 perdendo 10-68 XP/dia. Regra de XP medida em
+  958 combates do int8: vitoria contra alvo de level >= o meu = +2 (as vezes +1 no mesmo level);
+  -1 a -5 levels = +1; -6 = -1; -10 = -5; -15 = -10 (xp = delta+5). Derrota contra level maior = 0 XP
+- A perda vem dos pigs de level baixo (gold_ignorar_xp=500) e da imunizacao com perda_xp_max=100.
+  Decisao do usuario: pig CONTINUA igual (aceita perder XP no pig), so adiciona o ganho
+- config "modo_xp": true -> _tentar_ataque_xp() no loop_acoes depois da missao e antes do pig
+  (prioridade missao > XP > pig > taverna). Candidatos do perfis_cache (ja cobre o server todo):
+  level >= meu_lv + xp_lv_delta_min (0), fora do bloqueio 12h, fora da guild, score (avaliar_alvo)
+  >= xp_score_apertado (60); confirma com verificar_alvo_antes_de_atacar; ate 8 tentativas/ciclo
+- Score >= xp_score_min (80): ataca direto. 60-79 (apertado): se gold na mao >= xp_gold_sem_banco
+  (300) deposita com banco_garantir_sem_gold antes (atacante que perde entrega gold); reta final do
+  item ou deposito falho -> pula as lutas apertadas
+- Antes de cada ataque XP: _curar_para_ataque() reza no altar se HP < xp_hp_min (0.90); so ataca
+  com HP >= 70% depois
+- Em 15/12 o int8 tinha 16 alvos Lv20-44 com score 100 -> ~30 ataques/dia (bloqueio 12h) = ~+60 XP/dia
