@@ -391,3 +391,24 @@
 - Fix: "Vigor:" e "Aparar:" na lista do parsear_status (bot.py) e no attr_map do bot_bg.py
 - XP: o int8 mostra "Experience: -327 of 250" (XP negativo de tanto perder XP com pig de level
   baixo; faltam 577 pro Lv21). A regex so aceitava [\d,.]+ -> xp_atual=0. Agora aceita o "-"
+- Verificado no Chrome (2026-12-15): br1 "Vigor: 57 - 5" e int4 "Vigor: 54 - 3" com "Parry" em ingles;
+  int8 usa "Aparar". O nome muda por server — por isso a lista aceita os dois. Perfil ALHEIO
+  (parsear_perfil) usa "Resistência"/"Bloqueio" e esta certo (int4: 0 de 2748 perfis com 0)
+- Todos os 13 bots reiniciados com v2.3.82 em 2026-12-15 via /api/stop + /api/start_all (sem bloqueio)
+
+## Cooldown de ataque premium (5min) x normal (15min)
+- int7 (bohrer) e int8 sao premium (CD 5min); os outros 15min. NAO precisa configurar: IS_PREMIUM e
+  COOLDOWN_ATAQUE_SEG (bot.py) estao fixos/sem uso real (cooldown_restante() nunca e chamada). O
+  loop_acoes le o CD ao vivo do jogo (verificar_raubzug -> Secondscounter) e o limite diario de missao
+  tambem vem da pagina
+
+## Avaliado: migrar o KF pra extensao do Chrome (como o Pokeidle_autopilot) — NAO migrar (2026-12-16)
+- Pro: sessao do proprio Chrome (sem relogin/cookie/CSRF/418, sem game_pass em texto), instalacao
+  sem Python, um service worker coordenaria o ritmo de todas as abas, painel dentro do jogo
+- Contra: KF e HTML server-side (sem WebSocket pra servir de relogio em aba de fundo, timers
+  estrangulados/aba descartada), reescrever ~7.600 linhas + combat_sim, multi-conta exige perfis de
+  Chrome separados, nao roda headless (plano Hetzner/Oracle), dados presos no chrome.storage (analise
+  offline em JSON fica dificil), perde o launcher web dos amigos, WAF e por IP/taxa (browser real nao
+  ajuda; o Turnstile que justifica isso no PokeIdle nao existe no KF)
+- Ideia guardada (nao feita): extensao pequena so pra mandar o cookie do Chrome pro launcher
+  (localhost:8764), substituindo a captura via Selenium
