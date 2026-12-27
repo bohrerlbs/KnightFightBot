@@ -1,6 +1,6 @@
 # KnightFight Bot — Contexto do Projeto
 
-## Versao atual: 2.3.83
+## Versao atual: 2.3.84
 ## GitHub: bohrerlbs/KnightFightBot
 
 ## Arquivos principais
@@ -420,5 +420,12 @@
 - Roda com LogonType S4U (sem ninguem logado): em 2026-12-23 o PC voltou da queda e ficou na tela de
   login, entao gatilho "no login" nao serviria. Launcher/bots ficam ocultos, sem janela
 - Se ha bot.py rodando sem launcher, aborta pra nao duplicar
-- PENDENTE: REINICIAR.bat (tarefa KFBot_RestartSemanal, domingo 04:00) liga os 13 bots com ~1s de
-  intervalo em vez da fila escalonada, e da taskkill em TODO python.exe do PC
+
+## Aviso falso de "cookie vencido" + REINICIAR escalonado (v2.3.84)
+- Sintoma (int6, 2026-12-25 09:08): HTTP 500 em /raubzug/ -> handler HTTPError tentou relogar -> teaser
+  sem link de login -> marcou "cookie_expirado" e pausou 1h; ao voltar, nada apagava a marca
+- Fix no loop_acoes: 5xx espera ERRO_SERVIDOR_ESPERA_SEG (120s) sem relogar; limpar_cookie_expirado()
+  apaga a marca logo apos verificar_raubzug() dar certo
+- REINICIAR.bat agora chama reiniciar.ps1: encerra so launcher/bots desta pasta (antes dava taskkill em
+  todo python.exe, inclusive o bots_social) e religa quem estava ligado, um a cada 45s, esperando
+  bloqueio de IP. Launcher fica oculto. Log em reiniciar.log. Aborta se algo nao encerrar

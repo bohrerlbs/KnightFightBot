@@ -436,6 +436,7 @@ MY_STATS = {
     "skill_2maos": 66, "dano_min": 58, "dano_max": 63, "hp": 1540,
 }
 
+ERRO_SERVIDOR_ESPERA_SEG = 120  # espera após HTTP 5xx do jogo antes de tentar de novo
 IS_PREMIUM      = False
 GOLD_MIN_PIG    = 50    # gold esperado mínimo para considerar pig
 PERDA_XP_MAX    = 0     # máximo de XP a perder (0 = não aceita perder XP)
@@ -886,6 +887,17 @@ def atualizar_ciclo_file(chave, valor):
     ciclo["timestamp"] = agora().isoformat()
     with open(CICLO_FILE, "w", encoding="utf-8") as f:
         json.dump(ciclo, f, indent=2, ensure_ascii=False)
+
+def limpar_cookie_expirado():
+    """Apaga a marca "cookie_expirado" depois de uma leitura autenticada que deu certo."""
+    try:
+        with open(CICLO_FILE, encoding="utf-8") as f:
+            motivo = (json.load(f).get("status_bot") or {}).get("motivo")
+    except Exception:
+        return
+    if motivo == "cookie_expirado":
+        atualizar_ciclo_file("status_bot", {"parado": False, "motivo": "ok", "taverna_fim": None})
+        log.info("✓ Sessão OK — aviso de cookie vencido removido")
 
 # ═══════════════════════════════════════════
 # CLIENTE HTTP
@@ -6688,6 +6700,7 @@ def loop_acoes(client):
 
             # ── CD de missão/ataque: dorme até liberar ───────────────────────
             rv = verificar_raubzug(client)
+            limpar_cookie_expirado()
             estado = carregar_estado()
             if rv["segundos_cd"] > 0:
                 estado["cooldown_seg"] = rv["segundos_cd"]
@@ -7272,6 +7285,12 @@ def loop_acoes(client):
             # userid antigo. Sem isso o bot cai pra sempre no "except Exception" genérico
             # abaixo, que só loga e dorme — nunca tenta relogar (bot fica "parado" pra sempre).
             status_code = getattr(e.response, "status_code", None)
+            if status_code is not None and status_code >= 500:
+                # Erro do servidor do jogo, não da sessão: relogar não ajuda (e falharia também,
+                # marcando "cookie vencido" à toa e pausando 1h). Só espera e tenta de novo.
+                log.warning(f"HTTP {status_code} — servidor do jogo instável, nova tentativa em {ERRO_SERVIDOR_ESPERA_SEG}s: {e}")
+                time.sleep(ERRO_SERVIDOR_ESPERA_SEG)
+                continue
             if status_code == 418:
                 log.error(f"🫖 HTTP 418 no loop — provável personagem deletado/recriado (cookie preso ao userid antigo): {e}")
             else:
