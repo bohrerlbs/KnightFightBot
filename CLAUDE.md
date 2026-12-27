@@ -1,6 +1,6 @@
 # KnightFight Bot — Contexto do Projeto
 
-## Versao atual: 2.3.82
+## Versao atual: 2.3.83
 ## GitHub: bohrerlbs/KnightFightBot
 
 ## Arquivos principais
@@ -412,3 +412,13 @@
   ajuda; o Turnstile que justifica isso no PokeIdle nao existe no KF)
 - Ideia guardada (nao feita): extensao pequena so pra mandar o cookie do Chrome pro launcher
   (localhost:8764), substituindo a captura via Selenium
+
+## Ligar sozinho apos queda de luz (v2.3.83)
+- autostart.ps1 (tarefa agendada KFBot_AutoStart, registrada por instalar_autostart.bat como admin):
+  1min apos o boot espera a internet (TCP moonid.net:443), sobe o launcher oculto (KF_NO_BROWSER=1) e
+  chama /api/start_all (fila de 45s). Log em autostart.log
+- Roda com LogonType S4U (sem ninguem logado): em 2026-12-23 o PC voltou da queda e ficou na tela de
+  login, entao gatilho "no login" nao serviria. Launcher/bots ficam ocultos, sem janela
+- Se ha bot.py rodando sem launcher, aborta pra nao duplicar
+- PENDENTE: REINICIAR.bat (tarefa KFBot_RestartSemanal, domingo 04:00) liga os 13 bots com ~1s de
+  intervalo em vez da fila escalonada, e da taskkill em TODO python.exe do PC
