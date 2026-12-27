@@ -2,7 +2,7 @@
 # Chamado pelo REINICIAR.bat (tarefa KFBot_RestartSemanal). Log: reiniciar.log
 # So encerra processos desta pasta: outros programas Python do PC nao sao tocados.
 # (somente ASCII: o PowerShell 5.1 le arquivo sem BOM como ANSI)
-param([string]$Base = $PSScriptRoot, [int]$Port = 8764, [int]$Intervalo = 45, [switch]$SemTunel)
+param([string]$Base = $PSScriptRoot, [int]$Port = 8764, [int]$Intervalo = 45)
 
 $api = "http://127.0.0.1:$Port"
 function Write-Log($m) {
@@ -51,22 +51,14 @@ Start-Sleep -Seconds 2
 $sobrou = @(Get-Bots).Count
 if ($sobrou -or (Get-DonoPorta)) { Write-Log "ERRO: $sobrou bot(s) ou o launcher nao encerraram - abortado pra nao duplicar"; exit 1 }
 
-# 3. Tunel do launcher (so o "tunnel run kfbot"; os outros cloudflared ficam como estao)
-if (-not $SemTunel -and (Test-Path "$Base\cloudflared.exe")) {
-    Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" |
-        Where-Object { $_.CommandLine -like '*tunnel run kfbot*' } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Start-Process "$Base\cloudflared.exe" -ArgumentList 'tunnel run kfbot' -WorkingDirectory $Base -WindowStyle Hidden
-}
-
-# 4. Launcher novo
+# 3. Launcher novo
 $env:KF_NO_BROWSER = '1'
 Start-Process python -ArgumentList 'launcher.py' -WorkingDirectory $Base -WindowStyle Hidden
 for ($i = 0; $i -lt 60 -and -not (Get-DonoPorta); $i++) { Start-Sleep -Seconds 1 }
 if (-not (Get-DonoPorta)) { Write-Log 'ERRO: launcher nao respondeu em 60s'; exit 1 }
 Write-Log 'Launcher no ar'
 
-# 5. Religa so quem estava ligado, um por vez, esperando se o IP estiver bloqueado
+# 4. Religa so quem estava ligado, um por vez, esperando se o IP estiver bloqueado
 function Wait-Ip {
     while ($true) {
         try { $ate = [double](Get-Content "$env:TEMP\kfbot_ip_block.json" -Raw -ErrorAction Stop | ConvertFrom-Json).ate } catch { return }

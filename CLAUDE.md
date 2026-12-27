@@ -1,6 +1,6 @@
 # KnightFight Bot — Contexto do Projeto
 
-## Versao atual: 2.3.84
+## Versao atual: 2.3.85
 ## GitHub: bohrerlbs/KnightFightBot
 
 ## Arquivos principais
@@ -429,3 +429,6 @@
 - REINICIAR.bat agora chama reiniciar.ps1: encerra so launcher/bots desta pasta (antes dava taskkill em
   todo python.exe, inclusive o bots_social) e religa quem estava ligado, um a cada 45s, esperando
   bloqueio de IP. Launcher fica oculto. Log em reiniciar.log. Aborta se algo nao encerrar
+
+## Launcher so local (v2.3.85)
+- Usuario usa o launcher so em http://localhost:8764/launcher: reiniciar.ps1 nao sobe mais tunel
